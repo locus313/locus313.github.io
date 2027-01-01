@@ -5,6 +5,9 @@ layout: post
 categories: [Github]
 tags: Github Jekyll
 ---
+
+> **Update (2027-01-01):** This post documents the original 2021 implementation; the snippets below are historical. The current workflow uses pinned Node 24 actions, `$GITHUB_OUTPUT`, path-safe/per-issue post generation, scoped token permissions, and bounded image downloads from GitHub issue attachments only. See the [current workflow](https://github.com/locus313/locus313.github.io/blob/main/.github/workflows/publish.yml) and [publisher helpers](https://github.com/locus313/locus313.github.io/tree/main/tools) before adapting it.
+
 Recently I switched from WordPress to using Jekyll via Github pages. I quickly got into the habit of dumping blog post ideas into issues on my blog's repo. It's a great way to iterate on them and get feedback on them before actually publishing them.
 
 ![image](/assets/img/119626686-54434f80-bdc0-11eb-858d-9777e3148a8b.png)
@@ -20,7 +23,7 @@ My blog is statically generated using [Jekyll](https://jekyllrb.com/), the [code
 The blog post drafts are posted as Github issues, so how do we convert issues into pull requests? With Github Actions of course!
 
 ## Github Action: Issue to Pull Request
-My [full workflow lives here](https://github.com/locus313/locus313.github.io/blob/master/.github/workflows/publish.yml) if you want to jump ahead, but let's break down the sections of the workflow.
+My [full workflow lives here](https://github.com/locus313/locus313.github.io/blob/main/.github/workflows/publish.yml) if you want to jump ahead, but let's break down the sections of the workflow.
 
 I wanted to trigger the workflow once an issue is labeled with the 'publish' label, so let's start with that:
 
