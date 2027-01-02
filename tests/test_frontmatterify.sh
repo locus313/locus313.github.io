@@ -7,69 +7,18 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/work" "$tmp/assets/img" "$tmp/bin"
 touch "$tmp/work/alpha" "$tmp/work/beta"
 
-url_hash() {
-  local digest
-  digest=$(printf '%s' "$1" | sha256sum)
-  printf '%s' "${digest%% *}"
-}
-
-image_filename_for_url() {
-  local url="$1" image_path raw_name base
-  image_path=${url%%\?*}
-  image_path=${image_path%%#*}
-  raw_name=${image_path##*/}
-  base=${raw_name%.*}
-  [[ "$base" == "$raw_name" ]] && base=$raw_name
-  base=$(printf '%s' "$base" | LC_ALL=C sed -E 's/[^A-Za-z0-9_-]+/-/g; s/^-+//; s/-+$//')
-  [[ -n "$base" ]] || base=image
-  printf '%s-%s.png' "$base" "$(url_hash "$url")"
-}
-
-cat > "$tmp/bin/python3" <<'MOCK_PYTHON'
-#!/usr/bin/env bash
-set -euo pipefail
-script_path=$1
-url=$2
-destination=$3
-if [[ "$script_path" != */download_issue_image.py ]]; then
-  echo "Unexpected Python script: $script_path" >&2
-  exit 99
-fi
-printf '%s\n' "$url" >> "$MOCK_DOWNLOAD_LOG"
-if [[ "${MOCK_DOWNLOAD_FAIL:-0}" == 1 ]]; then
-  exit 7
-fi
-image_path=${url%%\?*}
-image_path=${image_path%%#*}
-raw_name=${image_path##*/}
-base=${raw_name%.*}
-[[ "$base" == "$raw_name" ]] && base=$raw_name
-base=$(printf '%s' "$base" | LC_ALL=C sed -E 's/[^A-Za-z0-9_-]+/-/g; s/^-+//; s/-+$//')
-[[ -n "$base" ]] || base=image
-digest=$(printf '%s' "$url" | sha256sum)
-filename="${base}-${digest%% *}.png"
-mkdir -p "$destination"
-printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j7+8AAAAASUVORK5CYII=' | base64 --decode > "$destination/$filename"
-printf '%s\n' "$filename"
-MOCK_PYTHON
-chmod +x "$tmp/bin/python3"
-
-chart_user_url='https://user-images.githubusercontent.com/123/chart.png?download=1'
-chart_github_url='https://github.com/user-attachments/assets/chart.png'
-encoded_url='https://user-images.githubusercontent.com/123/%2e%2e'
-plot_url='https://user-images.githubusercontent.com/123/plot.png'
-chart_user_file=$(image_filename_for_url "$chart_user_url")
-chart_github_file=$(image_filename_for_url "$chart_github_url")
-encoded_file=$(image_filename_for_url "$encoded_url")
-plot_file=$(image_filename_for_url "$plot_url")
 cat > "$tmp/work/input.md" <<'INPUT'
 # A * draft's "quoted" title
 
 * Bullet with [brackets] and \* literal
 body with  two spaces
-![chart](https://user-images.githubusercontent.com/123/chart.png?download=1) ![copy](https://github.com/user-attachments/assets/chart.png) ![encoded](https://user-images.githubusercontent.com/123/%2e%2e) ![plot](https://user-images.githubusercontent.com/123/plot.png) [docs](https://docs.example/article)
+![chart](https://user-images.githubusercontent.com/123/chart.png?download=1) ![copy](https://github.com/user-attachments/assets/chart.png) ![plot](https://user-images.githubusercontent.com/123/plot.png) [docs](https://docs.example/article)
+![titled](https://user-images.githubusercontent.com/123/titled.png "image title")
+```markdown
+![example](https://example.com/example.png)
+```
 INPUT
-cat > "$tmp/work/expected.md" <<EXPECTED
+cat > "$tmp/work/expected.md" <<'EXPECTED'
 ---
 title: 'A * draft''s "quoted" title'
 layout: post
@@ -78,35 +27,20 @@ categories: [uncategorized]
 
 * Bullet with [brackets] and \* literal
 body with  two spaces
-![chart](/assets/img/$chart_user_file) ![copy](/assets/img/$chart_github_file) ![encoded](/assets/img/$encoded_file) ![plot](/assets/img/$plot_file) [docs](https://docs.example/article)
+![chart](https://user-images.githubusercontent.com/123/chart.png?download=1) ![copy](https://github.com/user-attachments/assets/chart.png) ![plot](https://user-images.githubusercontent.com/123/plot.png) [docs](https://docs.example/article)
+![titled](https://user-images.githubusercontent.com/123/titled.png "image title")
+```markdown
+![example](https://example.com/example.png)
+```
 EXPECTED
 (
   cd "$tmp/work"
-  PATH="$tmp/bin:$PATH" MOCK_DOWNLOAD_LOG="$tmp/download-urls" bash "$repo_root/tools/frontmatterify.sh" < input.md > actual.md
+  bash "$repo_root/tools/frontmatterify.sh" < input.md > actual.md
 )
 if ! diff -u "$tmp/work/expected.md" "$tmp/work/actual.md"; then
   echo "frontmatterify changed Markdown content or rewrote an ordinary link" >&2
   exit 1
 fi
-if [[ $(wc -l < "$tmp/download-urls") -ne 4 || ! -f "$tmp/assets/img/$chart_user_file" || ! -f "$tmp/assets/img/$chart_github_file" || ! -f "$tmp/assets/img/$encoded_file" || ! -f "$tmp/assets/img/$plot_file" ]]; then
-  echo "Expected four distinct local image downloads" >&2
-  cat "$tmp/download-urls" >&2
-  exit 1
-fi
-
-if (
-  cd "$tmp/work"
-  PATH="$tmp/bin:$PATH" MOCK_DOWNLOAD_LOG="$tmp/download-failures" MOCK_DOWNLOAD_FAIL=1 bash "$repo_root/tools/frontmatterify.sh" < input.md > failure.md 2> failure.log
-); then
-  echo "Expected the script to fail when downloading an image fails" >&2
-  exit 1
-fi
-if ! grep -Fq 'ERROR: failed to process GitHub issue image attachment' "$tmp/work/failure.log" || grep -Fq '/assets/img/' "$tmp/work/failure.md"; then
-  echo "Expected image failures to stop before rewriting their Markdown references" >&2
-  cat "$tmp/work/failure.log" >&2
-  exit 1
-fi
-
 cat > "$tmp/work/preamble.md" <<'PREAMBLE'
 Intro text that must not be silently discarded.
 # Post title
@@ -230,11 +164,12 @@ Body line.
 OVERRIDE
 (
   cd "$tmp/work"
-  bash "$repo_root/tools/frontmatterify.sh" 'Issue title 100%' < override-title.md > override-title-output.md
+  bash "$repo_root/tools/frontmatterify.sh" 'Issue title 100%' 'issue-title-100-42' < override-title.md > override-title-output.md
 )
 cat > "$tmp/work/override-title-expected.md" <<'EXPECTED_OVERRIDE'
 ---
 title: 'Issue title 100%'
+permalink: /posts/issue-title-100-42/
 layout: post
 categories: [uncategorized]
 ---
@@ -246,4 +181,60 @@ if ! cmp -s "$tmp/work/override-title-expected.md" "$tmp/work/override-title-out
   exit 1
 fi
 
-echo "PASS: frontmatter and issue-image processing are stable"
+printf '%s\n' '#42 is related to this draft.' 'Body text.' > "$tmp/work/issue-reference.md"
+if (
+  cd "$tmp/work"
+  bash "$repo_root/tools/frontmatterify.sh" 'Issue title 42' 'issue-title-42' < issue-reference.md > issue-reference-output.md 2> issue-reference-error.log
+); then
+  echo "Expected an issue-number reference to be preserved as body text, not removed as a heading" >&2
+  exit 1
+fi
+if [[ -s "$tmp/work/issue-reference-output.md" ]] || ! grep -Fq 'ERROR: expected frontmatter or a top-level heading before body text' "$tmp/work/issue-reference-error.log"; then
+  echo "Expected a clear error without partial output for a non-heading issue reference" >&2
+  cat "$tmp/work/issue-reference-error.log" >&2
+  exit 1
+fi
+
+printf '%s\n' '#   ' 'Body text.' > "$tmp/work/blank-heading.md"
+if (
+  cd "$tmp/work"
+  bash "$repo_root/tools/frontmatterify.sh" 'Issue title 42' 'issue-title-42' < blank-heading.md > blank-heading-output.md 2> blank-heading-error.log
+); then
+  echo "Expected a whitespace-only heading to be rejected even with a title override" >&2
+  exit 1
+fi
+if [[ -s "$tmp/work/blank-heading-output.md" ]] || ! grep -Fq 'ERROR: title heading is empty' "$tmp/work/blank-heading-error.log"; then
+  echo "Expected a clear error without partial output for a whitespace-only heading" >&2
+  cat "$tmp/work/blank-heading-error.log" >&2
+  exit 1
+fi
+
+printf '%s\n' '# ###' 'Body text.' > "$tmp/work/closing-only-heading.md"
+if (
+  cd "$tmp/work"
+  bash "$repo_root/tools/frontmatterify.sh" 'Issue title 42' 'issue-title-42' < closing-only-heading.md > closing-only-output.md 2> closing-only-error.log
+); then
+  echo "Expected a heading containing only closing hashes to be rejected" >&2
+  exit 1
+fi
+if [[ -s "$tmp/work/closing-only-output.md" ]] || ! grep -Fq 'ERROR: title heading is empty' "$tmp/work/closing-only-error.log"; then
+  echo "Expected a clear error without partial output for closing-hash-only title" >&2
+  cat "$tmp/work/closing-only-error.log" >&2
+  exit 1
+fi
+
+printf '%s\n' '# Valid heading' 'Body text.' > "$tmp/work/blank-override.md"
+if (
+  cd "$tmp/work"
+  bash "$repo_root/tools/frontmatterify.sh" '   ' 'issue-title-42' < blank-override.md > blank-override-output.md 2> blank-override-error.log
+); then
+  echo "Expected a whitespace-only title override to be rejected" >&2
+  exit 1
+fi
+if [[ -s "$tmp/work/blank-override-output.md" ]] || ! grep -Fq 'ERROR: title heading is empty' "$tmp/work/blank-override-error.log"; then
+  echo "Expected a clear error without partial output for a whitespace-only override" >&2
+  cat "$tmp/work/blank-override-error.log" >&2
+  exit 1
+fi
+
+echo "PASS: frontmatter generation preserves Markdown and hosted images"

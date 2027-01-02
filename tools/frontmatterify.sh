@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Convert a top-level Markdown heading into YAML frontmatter and localize
-# bounded raster images uploaded to GitHub Issues.
+# Convert a top-level Markdown heading into YAML frontmatter while preserving
+# the issue's Markdown body, including GitHub-hosted image URLs.
 #
 # Example:
 #   $ printf '# foo bar\nbaz\n' | ./frontmatterify.sh
@@ -12,25 +12,27 @@
 #   baz
 
 set -euo pipefail
-script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-if (($# > 1)); then
-    printf 'Usage: %s [POST_TITLE]\n' "$0" >&2
+if (($# > 2)); then
+    printf 'Usage: %s [POST_TITLE [POST_SLUG]]\n' "$0" >&2
     exit 2
 fi
 has_title_override=false
 post_title=${1-}
-if (($# == 1)); then
+post_slug=${2-}
+if (($# >= 1)); then
     has_title_override=true
+fi
+if [[ -n "$post_slug" && ! "$post_slug" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+    printf 'ERROR: post slug is unsafe or invalid\n' >&2
+    exit 1
 fi
 
 read_line() {
     line=''
     if IFS= read -r line; then
-        line_ending=$'\n'
         return 0
     fi
     if [[ -n "$line" ]]; then
-        line_ending=''
         return 0
     fi
     return 1
@@ -40,16 +42,28 @@ header_found=false
 # Frontmatter must be first; otherwise a top-level heading must precede text.
 while read_line; do
     match_line=${line%$'\r'}
-    if [[ "$match_line" =~ ^#([^#]{1}.*) ]]; then
+    if [[ "$match_line" =~ ^#[[:space:]]+(.*)$ ]]; then
+        heading_title="${BASH_REMATCH[1]}"
+        if [[ "$heading_title" =~ ^#+[[:space:]]*$ ]]; then
+            heading_title=''
+        else
+            heading_title=$(printf '%s' "$heading_title" | sed -E 's/[[:space:]]+#+[[:space:]]*$//')
+            heading_title="${heading_title#"${heading_title%%[![:space:]]*}"}"
+            heading_title="${heading_title%"${heading_title##*[![:space:]]}"}"
+        fi
+        if [[ -z "$heading_title" ]]; then
+            printf '%s\n' 'ERROR: title heading is empty' >&2
+            exit 1
+        fi
         if [[ "$has_title_override" != true ]]; then
-            title="${BASH_REMATCH[1]}"
-            title="${title#"${title%%[![:space:]]*}"}"
-            title="${title%"${title##*[![:space:]]}"}"
+            title=$heading_title
         else
             title=$post_title
         fi
         title=${title//$'\r'/ }
         title=${title//$'\n'/ }
+        title="${title#"${title%%[![:space:]]*}"}"
+        title="${title%"${title##*[![:space:]]}"}"
         if [[ -z "$title" ]]; then
             printf 'ERROR: title heading is empty\n' >&2
             exit 1
@@ -57,6 +71,9 @@ while read_line; do
         title=$(printf '%s' "$title" | sed "s/'/''/g")
         printf '%s\n' '---'
         printf "title: '%s'\n" "$title"
+        if [[ -n "$post_slug" ]]; then
+            printf 'permalink: /posts/%s/\n' "$post_slug"
+        fi
         printf '%s\n' 'layout: post' 'categories: [uncategorized]' '---'
         header_found=true
         break
@@ -74,21 +91,4 @@ if [[ "$header_found" != true ]]; then
     exit 1
 fi
 
-# Process body images one at a time so ordinary links remain untouched.
-image_re='!\[([^]]*)\]\(https://([^)]*)\)'
-while read_line; do
-    match_line=${line%$'\r'}
-    while [[ "$match_line" =~ $image_re ]]; do
-        image_match=${BASH_REMATCH[0]}
-        image_alt=${BASH_REMATCH[1]}
-        url="https://${BASH_REMATCH[2]}"
-        if ! image_name=$(timeout 45s python3 "$script_dir/download_issue_image.py" "$url" ../assets/img); then
-            printf 'ERROR: failed to process GitHub issue image attachment\n' >&2
-            exit 1
-        fi
-        replacement="![${image_alt}](/assets/img/$image_name)"
-        line=${line/"$image_match"/"$replacement"}
-        match_line=${line%$'\r'}
-    done
-    printf '%s%s' "$line" "$line_ending"
-done
+cat

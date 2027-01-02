@@ -42,8 +42,9 @@ jobs:
         run: |
           set -euo pipefail
           cd _posts
+          trap 'rm -f "$POST_FILE.body" "$POST_FILE.tmp"' EXIT
           bash "$GITHUB_WORKSPACE/tools/validate_post_path.sh" "$POST_FILE" "$POST_SLUG"
-          python3 - "$GITHUB_EVENT_PATH" <<'PY' | bash "$GITHUB_WORKSPACE/tools/frontmatterify.sh" "$POST_TITLE" > "$POST_FILE"
+          python3 - "$GITHUB_EVENT_PATH" > "$POST_FILE.body" <<'PY'
           import json
           import sys
 
@@ -53,6 +54,9 @@ jobs:
               raise SystemExit("The issue body is empty; cannot generate a post.")
           sys.stdout.write(body)
           PY
+          bash "$GITHUB_WORKSPACE/tools/frontmatterify.sh" "$POST_TITLE" "$POST_SLUG" < "$POST_FILE.body" > "$POST_FILE.tmp"
+          mv "$POST_FILE.tmp" "$POST_FILE"
+          rm "$POST_FILE.body"
 
       - name: Create Pull Request
         uses: peter-evans/create-pull-request@9f65713476493cc4f5e5936bffc153e912e103d6 # v8.1.6
@@ -60,6 +64,8 @@ jobs:
           token: ${{ github.token }}
           branch: publish/post-${{ github.event.issue.number }}
           delete-branch: true
+          add-paths: |
+            _posts/*.md
           title: "publish: ${{ github.event.issue.title }}"
           body: |
             Automagically sprouted for publishing.

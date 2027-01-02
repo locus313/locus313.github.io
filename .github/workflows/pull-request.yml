@@ -15,7 +15,6 @@ permissions:
 jobs:
   pull-request:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,7 +29,6 @@ jobs:
           for script in tools/frontmatterify.sh tools/slugify_title.sh tools/validate_post_path.sh tests/test_frontmatterify.sh tests/test_slugify_title.sh tests/test_validate_post_path.sh; do
             bash -n "$script"
           done
-          python3 -m unittest discover -s tests -p 'test_download_issue_image.py'
           bash tests/test_slugify_title.sh
           bash tests/test_validate_post_path.sh
           bash tests/test_frontmatterify.sh
