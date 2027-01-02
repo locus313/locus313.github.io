@@ -2,48 +2,75 @@ name: publish-post
 
 on:
   issues:
-    types: ['labeled']
+    types: [labeled]
+
+permissions:
+  contents: write
+  pull-requests: write
 
 jobs:
   build:
     if: ${{ github.event.label.name == 'publish' }}
     runs-on: ubuntu-latest
+    concurrency:
+      group: publish-post-${{ github.event.issue.number }}
+      cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Get current date
         id: date
-        run: echo "::set-output name=date::$(date +'%Y-%m-%d')"
+        run: |
+          printf 'date=%s\n' "$(TZ=America/Los_Angeles date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
 
-      - name: Update title
+      - name: Create safe title slug
+        id: title
         env:
           POST_TITLE: ${{ github.event.issue.title }}
-        id: title
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
-          POST_TITLE=$(echo "$POST_TITLE" | tr " " "-")
-          echo "::set-output name=title::$(echo "$POST_TITLE")"
+          slug=$(bash tools/slugify_title.sh "$POST_TITLE" "$ISSUE_NUMBER")
+          printf 'slug=%s\n' "$slug" >> "$GITHUB_OUTPUT"
 
       - name: Generate Post
         env:
-          POST_TITLE: ${{ steps.title.outputs.title }}
-          POST_BODY: ${{ github.event.issue.body }}
+          POST_FILE: ${{ steps.date.outputs.date }}-${{ steps.title.outputs.slug }}.md
+          POST_SLUG: ${{ steps.title.outputs.slug }}
+          POST_TITLE: ${{ github.event.issue.title }}
         run: |
-          preprocess_bin="$PWD/tools/frontmatterify.sh"
-          save_to="_posts"
-          cd "$save_to"
-          $preprocess_bin > "${{ steps.date.outputs.date }}-${POST_TITLE}.md" << EOF
-          $POST_BODY
-          EOF
-          
+          set -euo pipefail
+          cd _posts
+          trap 'rm -f "$POST_FILE.body" "$POST_FILE.tmp"' EXIT
+          bash "$GITHUB_WORKSPACE/tools/validate_post_path.sh" "$POST_FILE" "$POST_SLUG"
+          python3 - "$GITHUB_EVENT_PATH" > "$POST_FILE.body" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as event_file:
+              body = json.load(event_file)["issue"].get("body")
+          if not isinstance(body, str) or not body.strip():
+              raise SystemExit("The issue body is empty; cannot generate a post.")
+          sys.stdout.write(body)
+          PY
+          bash "$GITHUB_WORKSPACE/tools/frontmatterify.sh" "$POST_TITLE" "$POST_SLUG" < "$POST_FILE.body" > "$POST_FILE.tmp"
+          mv "$POST_FILE.tmp" "$POST_FILE"
+          rm "$POST_FILE.body"
+
       - name: Create Pull Request
-        uses: peter-evans/create-pull-request@v3
+        uses: peter-evans/create-pull-request@9f65713476493cc4f5e5936bffc153e912e103d6 # v8.1.6
         with:
+          token: ${{ github.token }}
+          branch: publish/post-${{ github.event.issue.number }}
           delete-branch: true
-          title: "publish: ${{ github.event.issue.title}}"
+          add-paths: |
+            _posts/*.md
+          title: "publish: ${{ github.event.issue.title }}"
           body: |
             Automagically sprouted for publishing.
 
-            Merging will publish to: https://lo5t.com/${{ steps.title.outputs.title }}
+            Merging will publish to: https://lo5t.com/posts/${{ steps.title.outputs.slug }}/
 
             Closes #${{ github.event.issue.number }}
           reviewers: "${{ github.repository_owner }}"

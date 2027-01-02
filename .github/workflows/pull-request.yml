@@ -8,25 +8,37 @@ on:
       - README.md
       - LICENSE
 
+permissions:
+  contents: read
+  pages: read
+
 jobs:
   pull-request:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           # submodules: true
           # If using the 'assets' git submodule from Chirpy Starter, uncomment above
           # (See: https://github.com/cotes2020/chirpy-starter/tree/main/assets)
 
+      - name: Test post publishing helpers
+        run: |
+          for script in tools/frontmatterify.sh tools/slugify_title.sh tools/validate_post_path.sh tests/test_frontmatterify.sh tests/test_slugify_title.sh tests/test_validate_post_path.sh; do
+            bash -n "$script"
+          done
+          bash tests/test_slugify_title.sh
+          bash tests/test_validate_post_path.sh
+          bash tests/test_frontmatterify.sh
+
       - name: Setup Pages
         id: pages
-        uses: actions/configure-pages@v4
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
       - name: Setup Ruby
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: '3.3' # reads from a '.ruby-version' or '.tools-version' file if 'ruby-version' is omitted
           bundler-cache: true

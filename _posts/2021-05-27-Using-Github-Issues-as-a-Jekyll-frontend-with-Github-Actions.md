@@ -5,6 +5,9 @@ layout: post
 categories: [Github]
 tags: Github Jekyll
 ---
+
+> **Update (2027-01-01):** This post documents the original 2021 implementation; the snippets below are historical. The current workflow uses pinned Node 24 actions, `$GITHUB_OUTPUT`, path-safe/per-issue post generation, and scoped token permissions. Issue Markdown (including GitHub-hosted image URLs) is preserved instead of parsing and downloading attachments. See the [current workflow](https://github.com/locus313/locus313.github.io/blob/main/.github/workflows/publish.yml) and [publisher helpers](https://github.com/locus313/locus313.github.io/tree/main/tools) before adapting it.
+
 Recently I switched from WordPress to using Jekyll via Github pages. I quickly got into the habit of dumping blog post ideas into issues on my blog's repo. It's a great way to iterate on them and get feedback on them before actually publishing them.
 
 ![image](/assets/img/119626686-54434f80-bdc0-11eb-858d-9777e3148a8b.png)
@@ -20,7 +23,7 @@ My blog is statically generated using [Jekyll](https://jekyllrb.com/), the [code
 The blog post drafts are posted as Github issues, so how do we convert issues into pull requests? With Github Actions of course!
 
 ## Github Action: Issue to Pull Request
-My [full workflow lives here](https://github.com/locus313/locus313.github.io/blob/master/.github/workflows/publish.yml) if you want to jump ahead, but let's break down the sections of the workflow.
+My [full workflow lives here](https://github.com/locus313/locus313.github.io/blob/main/.github/workflows/publish.yml) if you want to jump ahead, but let's break down the sections of the workflow.
 
 I wanted to trigger the workflow once an issue is labeled with the 'publish' label, so let's start with that:
 
@@ -97,7 +100,7 @@ When all is said and done, merging the pull request triggers Github pages to pub
 ## Bonus
 Drag n' drop images work in Github Issues, so it's super easy to write a quick post with a bunch of screenshots.
 
-However I do want to make sure I have local copies of the images, so the workflow makes sure that all of the published images are downloaded to my Github repo.
+In the original workflow I wanted local image copies. The current publisher preserves GitHub-hosted image URLs in the post rather than downloading them, avoiding fragile Markdown rewriting.
 
 I can still make blog posts by pulling the latest repo, write some markdown, and push to publish.
 

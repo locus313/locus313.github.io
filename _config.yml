@@ -181,6 +181,7 @@ compress_html:
 exclude:
   - "*.gem"
   - "*.gemspec"
+  - tests
   - tools
   - README.md
   - LICENSE
